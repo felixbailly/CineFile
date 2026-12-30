@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: build, cancel-in-progress: false }
+concurrency: { group: build, cancel-in-progress: true }
 jobs:
   windows:
     runs-on: windows-latest
@@ -37,7 +37,7 @@ jobs:
           gh release upload app windows/dist/CineFile-Setup.exe --clobber
   mac:
     needs: windows # it makes the page the installers go on
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the newer Macs have long queues; these build for every Mac too
     permissions: { contents: write }
     env:
       OWNER: ${{ github.repository_owner }}
@@ -76,7 +76,7 @@ jobs:
           APPLE_API_KEY="$RUNNER_TEMP/key.p8" npm run build:mac
       - run: gh release upload app windows/dist/CineFile-Mac.dmg --clobber
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the newer Macs have long queues; these build for every Mac too
     env:
       OWNER: ${{ github.repository_owner }}
       REPO: ${{ github.event.repository.name }}
@@ -111,7 +111,7 @@ jobs:
           xcodebuild -project CineFile.xcodeproj -scheme CineFile -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/CineFile.xcarchive" "${AUTH[@]}" archive
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/CineFile.xcarchive" -exportOptionsPlist export.plist -exportPath "$RUNNER_TEMP/out" "${AUTH[@]}"
   web:
-    needs: [windows, mac] # the update is announced only once the new installers are there
+    needs: windows # the update is announced only once the installer is there
     runs-on: ubuntu-latest
     permissions: { contents: read, pages: write, id-token: write }
     environment: { name: github-pages }
