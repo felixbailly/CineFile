@@ -113,7 +113,8 @@ jobs:
           printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
           APPLE_API_KEY="$RUNNER_TEMP/key.p8" npm run build:mac
       - run: gh release upload app windows/dist/CineFile-Mac.dmg --clobber
-  ios:
+  ios: # started by hand (Actions, Build CineFile, Run workflow), as GitHub's Macs can take long
+    if: github.event_name == 'workflow_dispatch' || vars.IOS == 'yes'
     runs-on: macos-15-intel # the newer Macs have long queues; these build for every Mac too
     env:
       OWNER: ${{ github.repository_owner }}
@@ -162,4 +163,11 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
-      - uses: actions/deploy-pages@v4
+      - run: sleep 10 # GitHub needs a moment to find what was just uploaded
+      - id: first
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.first.outcome == 'failure'
+        run: sleep 45
+      - if: steps.first.outcome == 'failure'
+        uses: actions/deploy-pages@v4
