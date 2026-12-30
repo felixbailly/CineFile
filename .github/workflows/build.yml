@@ -1,0 +1,125 @@
+name: Build CineFile
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: build, cancel-in-progress: false }
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions: { contents: write }
+    defaults: { run: { shell: bash } }
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Put CineFile in the app
+        run: |
+          HOME_AT="https://${OWNER,,}.github.io/$REPO/"
+          node scripts/stamp.mjs "$HOME_AT"
+          cp site/CineFile.html windows/CineFile.html
+          echo "{\"home\":\"$HOME_AT\"}" > windows/home.json
+      - run: npm install --no-audit --no-fund
+        working-directory: windows
+      - run: npm test
+        working-directory: windows
+      - run: npm run build
+        working-directory: windows
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Publish the installer
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "CineFile" --notes "Windows: CineFile-Setup.exe. Mac: CineFile-Mac.dmg."
+          gh release upload app windows/dist/CineFile-Setup.exe --clobber
+  mac:
+    needs: windows # it makes the page the installers go on
+    runs-on: macos-latest
+    permissions: { contents: write }
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+      GH_TOKEN: ${{ github.token }}
+      CERT: ${{ secrets.MAC_CERT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Put CineFile in the app
+        run: |
+          HOME_AT="https://$(echo "$OWNER" | tr A-Z a-z).github.io/$REPO/"
+          node scripts/stamp.mjs "$HOME_AT"
+          cp site/CineFile.html windows/CineFile.html
+          echo "{\"home\":\"$HOME_AT\"}" > windows/home.json
+      - run: npm install --no-audit --no-fund
+        working-directory: windows
+      - name: Build without an Apple account
+        if: env.CERT == ''
+        working-directory: windows
+        run: npm run build:mac -- -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+      - name: Build, signed and checked by Apple
+        if: env.CERT != ''
+        working-directory: windows
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERT }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+          KEY: ${{ secrets.APPLE_KEY }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
+          APPLE_API_KEY="$RUNNER_TEMP/key.p8" npm run build:mac
+      - run: gh release upload app windows/dist/CineFile-Mac.dmg --clobber
+  ios:
+    runs-on: macos-latest
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      BUNDLE_ID: ${{ vars.BUNDLE_ID || format('app.cinefile.{0}', github.repository_owner_id) }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+      ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+      KEY: ${{ secrets.APPLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put CineFile in the app
+        run: |
+          HOME_AT="https://$(echo "$OWNER" | tr A-Z a-z).github.io/$REPO/"
+          echo "HOME_AT=$HOME_AT" >> "$GITHUB_ENV"
+          node scripts/stamp.mjs "$HOME_AT"
+          cp site/CineFile.html ios/CineFile/CineFile.html
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Check that it builds
+        if: env.KEY == ''
+        working-directory: ios
+        run: xcodebuild -project CineFile.xcodeproj -scheme CineFile -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Send it to TestFlight
+        if: env.KEY != ''
+        working-directory: ios
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild -project CineFile.xcodeproj -scheme CineFile -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/CineFile.xcarchive" "${AUTH[@]}" archive
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/CineFile.xcarchive" -exportOptionsPlist export.plist -exportPath "$RUNNER_TEMP/out" "${AUTH[@]}"
+  web:
+    needs: [windows, mac] # the update is announced only once the new installers are there
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages }
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/stamp.mjs "https://${OWNER,,}.github.io/$REPO/" "https://github.com/$OWNER/$REPO/releases/tag/app"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4

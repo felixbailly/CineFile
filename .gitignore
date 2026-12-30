@@ -1,0 +1,9 @@
+node_modules/
+dist/
+site/
+windows/CineFile.html
+windows/home.json
+ios/CineFile/CineFile.html
+ios/*.xcodeproj/
+ios/Info.plist
+.DS_Store
