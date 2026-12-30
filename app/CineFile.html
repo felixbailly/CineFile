@@ -1214,19 +1214,25 @@ async function readFeed(f) {
     });
   } finally { clearTimeout(t); }
 }
+/* The headlines come ready in one file next to the updates, collected every two hours. What's missing there is asked for one by one, slowly:
+   the service that reads the sites turns away a burst of questions. Cinematography comes first. */
+async function newsFile() {
+  if (!HOME_AT) return; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000);
+  try { const r = await fetch(new URL('news.json', HOME_AT).href + '?t=' + Math.floor(Date.now() / 6e5), { signal: stop.signal, credentials: 'omit' }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); if (Date.now() - d.at > 864e5) return; const S = v => typeof v === 'string' ? v.slice(0, 600) : '';
+    for (const f of FEEDS) { const l = d.feeds?.[f.url]; if (!Array.isArray(l) || !l.length) continue; news.feeds[f.url] = l.filter(i => /^https?:\/\//i.test(i.link)).map(i => ({ title: S(i.title), link: S(i.link), source: f.source, date: +i.date || 0, cats: S(i.cats), pic: /^https:\/\/[^ ]+$/.test(i.pic || '') ? i.pic : undefined, say: S(i.say) })); newsGot.add(f.url); }
+  } catch (e) { console.warn('Newsletter file:', e.message); } finally { clearTimeout(t); }
+}
+const newsGot = new Set();
 async function refreshNews(force) {
   if (newsBusy || !user || (!force && Date.now() - news.at < NEWS_EVERY)) return;
-  newsBusy = true; newsFailed = 0; drawNews();
-  const queue = [...FEEDS];
-  await Promise.all([1, 2, 3].map(async () => { // three at a time
-    for (let f; (f = queue.shift());) {
-      try { news.feeds[f.url] = await readFeed(f); drawNews(); } catch (e) { newsFailed++; console.warn(f.source, e.message); }
-    }
-  }));
-  newsBusy = false;
-  if (newsFailed < FEEDS.length) news.at = Date.now();
-  try { store.set('news', news); } catch (e) { console.warn('News not cached', e); }
-  drawNews();
+  newsBusy = true; newsFailed = 0; newsGot.clear(); drawNews(); await newsFile(); drawNews();
+  const rest = FEEDS.filter(f => !newsGot.has(f.url)).sort((a, b) => !!a.press - !!b.press); let turned = 0;
+  for (const [n, f] of rest.entries()) {
+    if (n) await new Promise(r => setTimeout(r, 1200)); if (turned > 2) { newsFailed++; continue; }
+    try { news.feeds[f.url] = await readFeed(f); turned = 0; drawNews(); } catch (e) { newsFailed++; turned++; console.warn(f.source, e.message); }
+  }
+  newsBusy = false; if (newsFailed < FEEDS.length) news.at = Date.now() - (newsFailed ? NEWS_EVERY - 3e5 : 0); // something missing: again in five minutes
+  try { store.set('news', news); } catch (e) { console.warn('News not cached', e); } drawNews();
 }
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 setInterval(() => refreshNews(), 60000);
@@ -8435,7 +8441,7 @@ function askTurn(title, go, act = 'Make the PDF') {
 /* ================= Which version this is, and getting the next one =================
    HOME_AT is where new versions are published; it's filled in when the app is built. Empty: nothing is checked.
    window.cinefileApp is there inside the Windows and iPhone/iPad apps only. */
-const APP_V = '1.0.1', APP_NEEDS = '1.0.0', APP_NEWS = ['The newsletter has two sides: Cinematography and Industry'], HOME_AT = ''/*HOME*/, shellApp = window.cinefileApp;
+const APP_V = '1.0.2', APP_NEEDS = '1.0.0', APP_NEWS = ['The Cinematography side of the newsletter loads again, faster and more reliably'], HOME_AT = ''/*HOME*/, shellApp = window.cinefileApp;
 const newerV = (a, b) => { const p = v => String(v || '0').split('.').map(n => parseInt(n) || 0), x = p(a), y = p(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const onWeb = /^https?:$/.test(location.protocol), homeUrl = f => new URL(f, HOME_AT).href; let nextV = null, lookedAt = 0;
 const upBtn = h('button', { type: 'button', class: 'nav upbtn', id: 'update', hidden: true, onclick: () => updateBox() }, 'Update available'); $('#theme2').before(upBtn);
@@ -8732,13 +8738,14 @@ const NEWS_P = [['films', 'How it was shot', '#ff8fd0', 'cine'], ['gear', 'Camer
 const N_DP = /cinematograph|director of photography|directors of photography|\bDo?Ps?\b|\b(ASC|BSC|AFC|ACS|CSC|AIC|SASC|NSC|BVK|DFF|ICG)\b|camera operator|steadicam|gaffer|key grip/i, N_SHOT = /\b(shot|shooting|filmed|lensed|photographed) (on|in|with|by)\b|\bIMAX\b|vistavision|large[- ]format|anamorphic|\b(16|35|65|70)\s?mm\b|film stock|\bKodak\b|celluloid|virtual production|LED (wall|volume)|how .* (was|were) (shot|lit|filmed)|\blookbook\b|visual (language|style)/i;
 const N_THING = /cine(ma)? (camera|lens|zoom|prime)|\bcameras?\b|\blens(es)?\b|\bprimes?\b|\bsensor\b|\bLED (light|panel|fixture|tube|mat)|\blights?\b|lighting|fixture|fresnel|\bHMI\b|softbox|diffusion|\bfilters?\b|matte box|follow focus|wireless video|on-camera monitor|\bgimbal\b|\bdolly\b|\bcrane\b|\bslider\b|\btripod\b|fluid head|stabili[sz]er|\bcodec\b|\braw\b|global shutter|dynamic range|firmware|\bARRI\b|\bALEXA\b|\bVENICE\b|\bBURANO\b|\bFX\d+\b|KOMODO|RAPTOR|\bCooke\b|\bZeiss\b|Angenieux|Angénieux|\bLeitz\b|Panavision|Aputure|Nanlux|Nanlite|Creamsource|Astera|Kino ?Flo|Tiffen|\bDJI Ronin|Blackmagic (URSA|PYXIS|Cinema)|Canon (C\d+|EOS C)|Fujinon|Sigma Cine|Teradek|Preston/i;
 const N_CRAFT = /light(ing)? (a|for|set-?up|technique|ratio|scene|interior|night)|how to (light|shoot|film|frame|expose|move)|expos(e|ure|ing)|composition|framing|camera (movement|move|angle)|blocking|colou?r (grad|science|temperature|palette)|\bLUTs?\b|depth of field|focal length|storyboard|shot list|contrast ratio|day for night|practical lights?|natural light|masterclass/i;
-const N_OFF = /microphone|\bmics?\b|headphone|speaker|sound(bar| recorder)|\baudio\b|laptop|macbook|\bSSDs?\b|\bGPU\b|nvidia|graphics card|photoshop|lightroom|premiere pro|after effects|final cut|plug-?ins?\b|\bpodcast|youtuber?s?\b|vlog|content creator|livestream|webcam|gopro|action cam|insta360|smartphone|iphone|android|stills? photograph|wildlife photo|wedding|\bdeals?\b|black friday|giveaway|sponsored|t-shirt|screenwrit|script(writing|s? page)|how to watch/i;
+const N_OFF = /microphone|selfie|\bmics?\b|headphone|speaker|sound(bar| recorder)|\baudio\b|laptop|macbook|\bSSDs?\b|\bGPU\b|nvidia|graphics card|photoshop|lightroom|premiere pro|after effects|final cut|plug-?ins?\b|\bpodcast|youtuber?s?\b|vlog|content creator|livestream|webcam|gopro|action cam|insta360|smartphone|iphone|android|stills? photograph|wildlife photo|wedding|\bdeals?\b|black friday|giveaway|sponsored|t-shirt|screenwrit|script(writing|s? page)|how to watch/i;
 const N_FEST = /oscars?\b|academy award|bafta|golden globe|emmys?\b|guild award|critics.? (choice|circle)|cannes|\bvenice (film|fest)|venezia|berlinale|berlin film|sundance|toronto film|\btiff\b|telluride|\bsxsw\b|tribeca|locarno|camerimage|festival|shortlist|nominat|palme/i, N_BIZ = /box office|studio|streamer|streaming|strike|union|\b(IATSE|SAG|WGA|DGA|BECTU|MPA|PGA|AMPTP)\b|merger|acqui|layoff|netflix|warner|paramount|disney|amazon|\bapple\b|universal|lionsgate|\bneon\b|\bmubi\b|tax (credit|incentive|break)|rebate|tariff|\bAI\b|theat(er|re|rical)|contract|negotiat|budget|\bceo\b|\bcfo\b/i, N_MADE = /trailer|first look|teaser|sequel|remake|biopic|greenlit|green light|renewed|to direct|directing|director|\bcast(s|ing)?\b|starring|joins|sets? (release|cast)|in the works|production (start|begin|wrap)|wraps|\bfilm\b|\bmovie|\bfeature\b|\bseries\b/i;
 const N_SKIP = /recap|podcast|\bSNL\b|late[- ]night|talk show|grammy|\bNFL\b|\bNBA\b|reality (show|series|star)|bachelor|dancing with|real housewives|wrestl|soap opera|horoscope|ratings:|how to watch|gift guide|what to watch|best (movies|shows) on|dead at|dies at|dating|red carpet|fashion|\bmusic\b|\balbum\b|broadway|video ?game/i;
 function newsKind(i) {
   const t = i.title, all = t + ' ' + (i.cats || ''), biz = () => N_SKIP.test(all) ? '' : N_FEST.test(t) ? 'fest' : N_BIZ.test(t) ? 'big' : N_MADE.test(t) ? 'made' : i.press && N_BIZ.test(all) ? 'big' : '';
   if (i.press) return N_DP.test(t) || N_SHOT.test(t) && !/box office|gross/i.test(t) ? 'films' : biz(); // the trades: business, unless it's about the photography
   if (/\bstrike\b|\bIATSE\b|merger|acquires|layoffs?|bankrupt|tariff|tax (credit|incentive)|box office/i.test(t)) return 'big'; const dp = N_DP.test(t), shot = N_SHOT.test(t); if (N_OFF.test(all) && !dp && !shot) return '';
+  if (i.core && !dp && !shot) { const c = i.cats || ''; if (/contest|competition|giveaway/i.test(t + c)) return ''; if (/interview|features?\b|case stud|opinion/i.test(c)) return 'films'; if (/\bawards?\b|festival/i.test(t) || N_FEST.test(t)) return 'fest'; if (/cinemas|training|business|partnership|appoint|joins\b/i.test(t + ' ' + c)) return 'big'; }
   if (i.core) return N_THING.test(t) && !dp && !/how .* (shot|lit)/i.test(t) ? 'gear' : N_CRAFT.test(t) ? 'craft' : /digital edition|subscribe|issue \d+/i.test(t) ? '' : 'films';
   if (dp && !N_THING.test(t) || shot) return 'films'; if (N_CRAFT.test(t)) return 'craft'; if (N_THING.test(t)) return 'gear'; if (dp || N_DP.test(i.cats || '')) return 'films'; return i.lean === 'films' ? biz() : '';
 }

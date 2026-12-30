@@ -2,10 +2,12 @@ name: Build CineFile
 on:
   push: { branches: [main] }
   workflow_dispatch:
+  schedule: [{ cron: '17 */2 * * *' }] # fresh headlines for the newsletter
 permissions: { contents: read }
-concurrency: { group: build, cancel-in-progress: true }
+concurrency: { group: "build-${{ github.event_name == 'schedule' }}", cancel-in-progress: true }
 jobs:
   windows:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     permissions: { contents: write }
     defaults: { run: { shell: bash } }
@@ -150,6 +152,7 @@ jobs:
           xcodebuild -project CineFile.xcodeproj -scheme CineFile -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/CineFile.xcarchive" "${AUTH[@]}" archive
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/CineFile.xcarchive" -exportOptionsPlist export.plist -exportPath "$RUNNER_TEMP/out" "${AUTH[@]}"
   web:
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || github.event_name == 'schedule') }}
     needs: windows # the update is announced only once the installer is there
     runs-on: ubuntu-latest
     permissions: { contents: read, pages: write, id-token: write }
@@ -160,6 +163,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: node scripts/stamp.mjs "https://${OWNER,,}.github.io/$REPO/" "https://github.com/$OWNER/$REPO/releases/tag/app"
+      - run: node scripts/news.mjs "https://${OWNER,,}.github.io/$REPO/" "https://${OWNER,,}.github.io/$REPO/news.json"
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
