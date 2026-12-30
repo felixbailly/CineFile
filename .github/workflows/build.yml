@@ -33,9 +33,47 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - name: Publish the installer
         run: |
-          gh release view app >/dev/null 2>&1 || gh release create app --title "CineFile" --notes "Windows: CineFile-Setup.exe. Mac: CineFile-Mac.dmg."
+          gh release view app >/dev/null 2>&1 || gh release create app --title "CineFile" --notes "Windows: CineFile-Setup.exe. Mac: CineFile-Mac.zip (M1 and newer) or CineFile-Mac-Intel.zip."
           gh release upload app windows/dist/CineFile-Setup.exe --clobber
   mac:
+    needs: windows # it makes the page the installers go on
+    runs-on: ubuntu-latest # GitHub's own Macs are often too busy. This builds and signs the app without one.
+    permissions: { contents: write }
+    defaults: { run: { shell: bash } }
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Put CineFile in the app
+        env: { GOOGLE_ID: "${{ secrets.GOOGLE_ID }}", GOOGLE_SECRET: "${{ secrets.GOOGLE_SECRET }}" }
+        run: |
+          HOME_AT="https://${OWNER,,}.github.io/$REPO/"
+          node scripts/stamp.mjs "$HOME_AT"
+          cp site/CineFile.html windows/CineFile.html
+          HOME_AT="$HOME_AT" node -e 'const e=process.env;require("fs").writeFileSync("windows/home.json",JSON.stringify({home:e.HOME_AT,googleId:e.GOOGLE_ID||"",googleSecret:e.GOOGLE_SECRET||""}))'
+      - run: npm install --no-audit --no-fund
+        working-directory: windows
+      - run: npx electron-builder --mac dir --arm64 --x64 --publish never -c.mac.identity=null
+        working-directory: windows
+      - name: Get the signing tool
+        run: cargo install apple-codesign --locked --version 0.29.0
+      - name: Sign and pack
+        working-directory: windows/dist
+        run: |
+          ls
+          for d in mac-arm64 mac; do rcodesign sign "$d/CineFile.app"; done
+          rcodesign verify mac-arm64/CineFile.app/Contents/MacOS/CineFile || true
+          rcodesign print-signature-info mac-arm64/CineFile.app/Contents/MacOS/CineFile | head -40
+          (cd mac-arm64 && zip -qry ../CineFile-Mac.zip CineFile.app)
+          (cd mac && zip -qry ../CineFile-Mac-Intel.zip CineFile.app)
+          unzip -l CineFile-Mac.zip | tail -1
+      - run: gh release upload app windows/dist/CineFile-Mac.zip windows/dist/CineFile-Mac-Intel.zip --clobber
+  mac-signed: # a .dmg checked by Apple. Set the repository variable MAC_SIGNED to yes once there's an Apple account.
+    if: vars.MAC_SIGNED == 'yes'
     needs: windows # it makes the page the installers go on
     runs-on: macos-15-intel # the newer Macs have long queues; these build for every Mac too
     permissions: { contents: write }
