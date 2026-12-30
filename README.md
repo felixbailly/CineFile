@@ -7,6 +7,7 @@
 - `windows/` the Windows app. The installer is under Releases, as `CineFile-Setup.exe`.
   The Mac app is built from the same folder, as `CineFile-Mac.dmg`. It's signed and notarized when the secrets `MAC_CERT` (a Developer ID certificate as base64 .p12) and `MAC_CERT_PASSWORD` exist, along with the `APPLE_` ones below.
 - `ios/` the iPhone and iPad app. It goes to TestFlight when these repository secrets exist: `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_KEY` (the text of the .p8 file). Without them it's only checked.
+- Google Calendar sync in the Windows and Mac apps needs the secrets `GOOGLE_ID` and `GOOGLE_SECRET` (a Google Cloud OAuth client of the type Desktop app). Without them that part stays hidden.
 - `web/` the installable web version, published with GitHub Pages (Settings, Pages, Source: GitHub Actions).
 - `scripts/stamp.mjs` writes the address of new versions into CineFile.html.
 

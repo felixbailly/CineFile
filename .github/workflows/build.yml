@@ -14,15 +14,16 @@ jobs:
       REPO: ${{ github.event.repository.name }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - name: Put CineFile in the app
+        env: { GOOGLE_ID: "${{ secrets.GOOGLE_ID }}", GOOGLE_SECRET: "${{ secrets.GOOGLE_SECRET }}" }
         run: |
           HOME_AT="https://${OWNER,,}.github.io/$REPO/"
           node scripts/stamp.mjs "$HOME_AT"
           cp site/CineFile.html windows/CineFile.html
-          echo "{\"home\":\"$HOME_AT\"}" > windows/home.json
+          HOME_AT="$HOME_AT" node -e 'const e=process.env;require("fs").writeFileSync("windows/home.json",JSON.stringify({home:e.HOME_AT,googleId:e.GOOGLE_ID||"",googleSecret:e.GOOGLE_SECRET||""}))' 
       - run: npm install --no-audit --no-fund
         working-directory: windows
       - run: npm test
@@ -44,15 +45,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CERT: ${{ secrets.MAC_CERT }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - name: Put CineFile in the app
+        env: { GOOGLE_ID: "${{ secrets.GOOGLE_ID }}", GOOGLE_SECRET: "${{ secrets.GOOGLE_SECRET }}" }
         run: |
           HOME_AT="https://$(echo "$OWNER" | tr A-Z a-z).github.io/$REPO/"
           node scripts/stamp.mjs "$HOME_AT"
           cp site/CineFile.html windows/CineFile.html
-          echo "{\"home\":\"$HOME_AT\"}" > windows/home.json
+          HOME_AT="$HOME_AT" node -e 'const e=process.env;require("fs").writeFileSync("windows/home.json",JSON.stringify({home:e.HOME_AT,googleId:e.GOOGLE_ID||"",googleSecret:e.GOOGLE_SECRET||""}))' 
       - run: npm install --no-audit --no-fund
         working-directory: windows
       - name: Build without an Apple account
@@ -85,7 +87,7 @@ jobs:
       ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
       KEY: ${{ secrets.APPLE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Put CineFile in the app
         run: |
           HOME_AT="https://$(echo "$OWNER" | tr A-Z a-z).github.io/$REPO/"
@@ -117,7 +119,7 @@ jobs:
       OWNER: ${{ github.repository_owner }}
       REPO: ${{ github.event.repository.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: node scripts/stamp.mjs "https://${OWNER,,}.github.io/$REPO/" "https://github.com/$OWNER/$REPO/releases/tag/app"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

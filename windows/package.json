@@ -22,6 +22,7 @@
       "main.js",
       "preload.js",
       "versions.js",
+      "google.js",
       "CineFile.html",
       "home.json"
     ],
@@ -54,6 +55,7 @@
         "dmg"
       ],
       "artifactName": "CineFile-Mac.dmg"
-    }
+    },
+    "publish": null
   }
 }

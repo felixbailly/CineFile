@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, ipcMain, shell, session, net, Menu } = require('electron'), path = require('node:path'), fs = require('node:fs'), { versions } = require('./versions');
+const { app, BrowserWindow, protocol, ipcMain, shell, session, net, Menu, safeStorage } = require('electron'), path = require('node:path'), fs = require('node:fs'), { versions } = require('./versions'), { google } = require('./google');
 const HOME = require('./home.json').home, PAGE = 'cinefile://app/';
 protocol.registerSchemesAsPrivileged([{ scheme: 'cinefile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit(); // two windows would write over each other
@@ -23,6 +23,8 @@ app.whenReady().then(() => {
   const s = session.defaultSession, OK = new Set(['fileSystem', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage']);
   s.setPermissionRequestHandler((wc, what, yes, d) => yes(OK.has(what) && (d.requestingUrl || wc.getURL()).startsWith(PAGE) || what === 'fullscreen')); s.setPermissionCheckHandler((wc, what, from) => OK.has(what) && String(from).startsWith('cinefile:'));
   s.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*', 'https://www.youtube-nocookie.com/embed/*'] }, (d, yes) => yes({ requestHeaders: { ...d.requestHeaders, Referer: HOME } })); // YouTube only plays when it knows where from
+  const safe = safeStorage.isEncryptionAvailable(), own = require('./home.json'), G = google({ file: path.join(app.getPath('userData'), 'google.bin'), id: safe && own.googleId || '', secret: own.googleSecret || '', open: u => shell.openExternal(u), lock: t => safeStorage.encryptString(t), unlock: b => safeStorage.decryptString(b), fetch: (u, o) => net.fetch(u, o) });
+  for (const k of ['status', 'connect', 'disconnect', 'call']) ipcMain.handle('google:' + k, (e, ...a) => { if (!mine(e)) throw new Error('no'); return G[k](...a); });
   ipcMain.on('ready', e => { if (mine(e)) V.ready(); });
   ipcMain.handle('update', async e => { if (!mine(e)) throw new Error('no'); if (await V.update()) setImmediate(() => pages().forEach(w => w.loadURL(PAGE))); });
   ipcMain.handle('print', async e => { if (!mine(e)) throw new Error('no'); const b = await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true }), dir = path.join(app.getPath('temp'), 'CineFile'); fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, 'CineFile ' + Date.now() + '.pdf'); fs.writeFileSync(f, b); const bad = await shell.openPath(f); if (bad) shell.showItemInFolder(f); });
